@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 — 2026-12-02
+
+- Requires bb 0.51 (Plugin SDK 0.6.216).
+- Fewer requests: the action reads each thread's environment from bb instead
+  of fetching every thread on screen, and looks each environment's machine up
+  once. A thread whose environment is still being set up gets the action as
+  soon as bb reports the environment.
+- A failed pause or resume shows bb's own error toast with the server's
+  reason instead of "HTTP <status>: …".
+
 ## 0.2.1 — 2026-11-27
 
 - Leaner repository: removed the upstream-drift watcher, the Claude Code agent
