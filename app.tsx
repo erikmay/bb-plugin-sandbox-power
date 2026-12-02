@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { toast } from "sonner";
 import {
   definePluginApp,
+  experimental_showErrorToast,
   experimental_THREAD_ACTION_GROUPS,
   useSdk,
   type PluginThreadAction,
@@ -23,13 +23,17 @@ function storeFor(sdk: ReturnType<typeof useSdk>): SandboxStore {
   return shared.store;
 }
 
-function useSandboxes({ threadIds }: PluginThreadActionDataInput): SandboxData {
+function useSandboxes({ experimental_threads: threads }: PluginThreadActionDataInput): SandboxData {
   const store = storeFor(useSdk());
   const byThread = useSyncExternalStore(store.subscribe, store.snapshot);
-  const idsKey = threadIds.join(",");
+  const environments = threads.map((thread) => ({
+    threadId: thread.id,
+    environmentId: thread.environment?.id ?? null,
+  }));
+  const environmentsKey = environments.map((t) => `${t.threadId}:${t.environmentId ?? ""}`).join(",");
   useEffect(() => {
-    store.request(threadIds);
-  }, [store, idsKey]);
+    store.request(environments);
+  }, [store, environmentsKey]);
   return { byThread, refresh: () => void store.refresh() };
 }
 
@@ -54,9 +58,8 @@ function sandboxAction({
         else await sdk.hosts.experimental_resume({ hostId });
       } catch (error) {
         const verb = spec.operation === "suspend" ? "pause" : "resume";
-        toast.error(`Could not ${verb} ${sandbox.name}`, {
-          description: error instanceof Error ? error.message : String(error),
-        });
+        // bb's own failed-request toast: the server's reason, not "HTTP 409: …".
+        experimental_showErrorToast({ error, fallbackMessage: `Could not ${verb} ${sandbox.name}` });
       } finally {
         data.refresh();
       }

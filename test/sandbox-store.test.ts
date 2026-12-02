@@ -7,6 +7,7 @@ import {
   type Clock,
   type MachinePhase,
   type SandboxSdk,
+  type ThreadEnvironment,
 } from "../sandbox-store.js";
 
 class ManualClock implements Clock {
@@ -28,12 +29,6 @@ function fakeSdk() {
     { id: "host_vm", name: "exe.dev VM abc123", machineProviderId: "exe-dev", lifecycle: { phase: "active" as MachinePhase } },
     { id: "host_manual", name: "Box", machineProviderId: "manual", lifecycle: { phase: "active" as MachinePhase } },
   ];
-  const threadEnv = new Map<string, string | null>([
-    ["thr_vm", "env_vm"],
-    ["thr_mac", "env_mac"],
-    ["thr_manual", "env_manual"],
-    ["thr_new", null],
-  ]);
   const envHost = new Map([
     ["env_vm", "host_vm"],
     ["env_mac", "host_mac"],
@@ -48,11 +43,18 @@ function fakeSdk() {
         { id: "manual", supportsSuspend: false },
       ]),
     },
-    threads: { get: vi.fn(async ({ threadId }: { threadId: string }) => ({ environmentId: threadEnv.get(threadId) ?? null })) },
-    environments: { get: vi.fn(async ({ environmentId }: { environmentId: string }) => ({ hostId: envHost.get(environmentId)! })) },
+    environments: {
+      get: vi.fn(async ({ environmentId }: { environmentId: string }) => {
+        const hostId = envHost.get(environmentId);
+        if (hostId === undefined) throw new Error(`no environment ${environmentId}`);
+        return { hostId };
+      }),
+    },
   } satisfies SandboxSdk;
-  return { sdk, hosts, threadEnv };
+  return { sdk, hosts, envHost };
 }
+
+const on = (threadId: string, environmentId: string | null): ThreadEnvironment => ({ threadId, environmentId });
 
 async function settle() {
   for (let i = 0; i < 5; i += 1) await Promise.resolve();
@@ -64,44 +66,61 @@ describe("SandboxStore", () => {
     const { sdk } = fakeSdk();
     const store = new SandboxStore(sdk, new ManualClock());
     store.subscribe(() => {});
-    store.request(["thr_vm", "thr_mac", "thr_manual"]);
+    store.request([on("thr_vm", "env_vm"), on("thr_mac", "env_mac"), on("thr_manual", "env_manual")]);
     await settle();
     expect([...store.snapshot().keys()]).toEqual(["thr_vm"]);
     expect(store.snapshot().get("thr_vm")).toEqual({ hostId: "host_vm", name: "exe.dev VM abc123", phase: "active" });
   });
 
-  it("looks each thread up once, shared across callers", async () => {
+  it("looks each environment up once, shared across threads and callers", async () => {
     const { sdk } = fakeSdk();
     const store = new SandboxStore(sdk, new ManualClock());
     store.subscribe(() => {});
-    store.request(["thr_vm"]);
-    store.request(["thr_vm"]);
+    store.request([on("thr_vm", "env_vm")]);
+    store.request([on("thr_vm", "env_vm"), on("thr_vm_2", "env_vm")]);
     await settle();
     await store.refresh();
-    expect(sdk.threads.get).toHaveBeenCalledTimes(1);
+    expect(sdk.environments.get).toHaveBeenCalledTimes(1);
+    expect([...store.snapshot().keys()]).toEqual(["thr_vm", "thr_vm_2"]);
   });
 
-  it("retries a thread whose environment is still provisioning, then gives up", async () => {
-    const { sdk, threadEnv } = fakeSdk();
+  it("shows a thread as soon as bb reports its environment", async () => {
+    const { sdk } = fakeSdk();
+    const store = new SandboxStore(sdk, new ManualClock());
+    store.subscribe(() => {});
+    store.request([on("thr_new", null)]);
+    await settle();
+    expect(store.snapshot().has("thr_new")).toBe(false);
+    expect(sdk.environments.get).not.toHaveBeenCalled();
+
+    store.request([on("thr_new", "env_new")]);
+    await settle();
+    expect(store.snapshot().get("thr_new")?.hostId).toBe("host_vm");
+
+    store.request([on("thr_new", null)]);
+    expect(store.snapshot().has("thr_new")).toBe(false);
+  });
+
+  it("retries an environment lookup that failed, then gives up", async () => {
+    const { sdk, envHost } = fakeSdk();
     const clock = new ManualClock();
     const store = new SandboxStore(sdk, clock);
     store.subscribe(() => {});
-    store.request(["thr_new"]);
+    store.request([on("thr_late", "env_late")]);
     await settle();
-    expect(store.snapshot().has("thr_new")).toBe(false);
+    expect(store.snapshot().has("thr_late")).toBe(false);
 
-    threadEnv.set("thr_new", "env_new");
+    envHost.set("env_late", "host_vm");
     clock.time += UNRESOLVED_RETRY_MS;
     await store.refresh();
-    expect(store.snapshot().get("thr_new")?.hostId).toBe("host_vm");
+    expect(store.snapshot().get("thr_late")?.hostId).toBe("host_vm");
 
-    threadEnv.set("thr_late", null);
-    store.request(["thr_late"]);
+    store.request([on("thr_gone", "env_gone")]);
     await settle();
-    const calls = sdk.threads.get.mock.calls.length;
+    const calls = sdk.environments.get.mock.calls.length;
     clock.time += UNRESOLVED_GIVE_UP_MS;
     await store.refresh();
-    expect(sdk.threads.get.mock.calls.length).toBe(calls);
+    expect(sdk.environments.get.mock.calls.length).toBe(calls);
   });
 
   it("publishes phase changes and polls only while subscribed", async () => {
@@ -110,7 +129,7 @@ describe("SandboxStore", () => {
     const store = new SandboxStore(sdk, clock);
     const listener = vi.fn();
     const unsubscribe = store.subscribe(listener);
-    store.request(["thr_vm"]);
+    store.request([on("thr_vm", "env_vm")]);
     await settle();
     const before = store.snapshot();
     hosts[1]!.lifecycle.phase = "suspended";
@@ -128,10 +147,11 @@ describe("SandboxStore", () => {
     const { sdk } = fakeSdk();
     const store = new SandboxStore(sdk, new ManualClock());
     store.subscribe(() => {});
-    store.request(["thr_vm"]);
+    store.request([on("thr_vm", "env_vm")]);
     await settle();
     const first = store.snapshot();
     await store.refresh();
+    store.request([on("thr_vm", "env_vm")]);
     expect(store.snapshot()).toBe(first);
   });
 
@@ -139,7 +159,7 @@ describe("SandboxStore", () => {
     const { sdk } = fakeSdk();
     const store = new SandboxStore(sdk, new ManualClock());
     store.subscribe(() => {});
-    store.request(["thr_vm"]);
+    store.request([on("thr_vm", "env_vm")]);
     await settle();
     sdk.hosts.list.mockRejectedValueOnce(new Error("offline"));
     await store.refresh();

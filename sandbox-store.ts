@@ -13,6 +13,12 @@ export interface Sandbox {
   phase: MachinePhase;
 }
 
+/** A thread on screen and its environment, as bb hands them to `useData`. */
+export interface ThreadEnvironment {
+  threadId: string;
+  environmentId: string | null;
+}
+
 export interface SandboxSdk {
   hosts: {
     list(): Promise<
@@ -25,7 +31,6 @@ export interface SandboxSdk {
     >;
     experimental_listProviders(): Promise<ReadonlyArray<{ id: string; supportsSuspend: boolean }>>;
   };
-  threads: { get(args: { threadId: string }): Promise<{ environmentId: string | null }> };
   environments: { get(args: { environmentId: string }): Promise<{ hostId: string }> };
 }
 
@@ -49,18 +54,19 @@ const systemClock: Clock = {
  * One shared view of which visible threads run on a suspendable machine.
  *
  * Thread actions call `useData` once per registration, so every registration
- * shares this store instead of polling and fetching on its own. A thread's
- * machine is looked up once; a thread without one yet (its environment is
- * still provisioning) is looked up again every UNRESOLVED_RETRY_MS, for at
- * most UNRESOLVED_GIVE_UP_MS after it was first seen.
+ * shares this store instead of polling and fetching on its own. bb passes
+ * each thread's environment to `useData`, so a thread without one yet (still
+ * provisioning) shows up as soon as bb reports it. Each environment's machine
+ * is looked up once; a lookup that fails is tried again every
+ * UNRESOLVED_RETRY_MS, for at most UNRESOLVED_GIVE_UP_MS.
  */
 export class SandboxStore {
-  private readonly threadHosts = new Map<string, { hostId: string | null; at: number; firstAt: number }>();
+  private readonly threadEnvironments = new Map<string, string>();
+  private readonly environmentHosts = new Map<string, { hostId: string | null; at: number; firstAt: number }>();
   private readonly inFlight = new Set<string>();
   private readonly listeners = new Set<() => void>();
   private hosts = new Map<string, Sandbox>();
   private snapshotValue: ReadonlyMap<string, Sandbox> = new Map();
-  private requested: readonly string[] = [];
   private timer: unknown = null;
 
   constructor(
@@ -85,10 +91,13 @@ export class SandboxStore {
 
   snapshot = (): ReadonlyMap<string, Sandbox> => this.snapshotValue;
 
-  request(threadIds: readonly string[]): void {
-    const merged = new Set([...this.requested, ...threadIds]);
-    this.requested = [...merged];
-    void this.resolveThreads();
+  request(threads: readonly ThreadEnvironment[]): void {
+    for (const { threadId, environmentId } of threads) {
+      if (environmentId === null) this.threadEnvironments.delete(threadId);
+      else this.threadEnvironments.set(threadId, environmentId);
+    }
+    this.publish();
+    void this.resolveEnvironments();
   }
 
   async refresh(): Promise<void> {
@@ -107,14 +116,14 @@ export class SandboxStore {
       return;
     }
     this.publish();
-    await this.resolveThreads();
+    await this.resolveEnvironments();
   }
 
-  private async resolveThreads(): Promise<void> {
+  private async resolveEnvironments(): Promise<void> {
     const now = this.clock.now();
-    const missing = this.requested.filter((id) => {
+    const missing = [...new Set(this.threadEnvironments.values())].filter((id) => {
       if (this.inFlight.has(id)) return false;
-      const known = this.threadHosts.get(id);
+      const known = this.environmentHosts.get(id);
       return (
         known === undefined ||
         (known.hostId === null &&
@@ -125,19 +134,16 @@ export class SandboxStore {
     if (missing.length === 0) return;
     for (const id of missing) this.inFlight.add(id);
     await Promise.all(
-      missing.map(async (threadId) => {
+      missing.map(async (environmentId) => {
         let hostId: string | null = null;
         try {
-          const thread = await this.sdk.threads.get({ threadId });
-          if (thread.environmentId !== null) {
-            hostId = (await this.sdk.environments.get({ environmentId: thread.environmentId })).hostId;
-          }
+          hostId = (await this.sdk.environments.get({ environmentId })).hostId;
         } catch {
           hostId = null;
         } finally {
-          const firstAt = this.threadHosts.get(threadId)?.firstAt ?? this.clock.now();
-          this.threadHosts.set(threadId, { hostId, at: this.clock.now(), firstAt });
-          this.inFlight.delete(threadId);
+          const firstAt = this.environmentHosts.get(environmentId)?.firstAt ?? this.clock.now();
+          this.environmentHosts.set(environmentId, { hostId, at: this.clock.now(), firstAt });
+          this.inFlight.delete(environmentId);
         }
       }),
     );
@@ -146,7 +152,8 @@ export class SandboxStore {
 
   private publish(): void {
     const next = new Map<string, Sandbox>();
-    for (const [threadId, { hostId }] of this.threadHosts) {
+    for (const [threadId, environmentId] of this.threadEnvironments) {
+      const hostId = this.environmentHosts.get(environmentId)?.hostId ?? null;
       const sandbox = hostId === null ? undefined : this.hosts.get(hostId);
       if (sandbox !== undefined) next.set(threadId, sandbox);
     }
