@@ -25,6 +25,9 @@ lives in the app (frontend) entry.
 - Every failure of suspend/resume surfaces as a toast.
 - `item` stays pure and synchronous (an SDK rule): fetching happens in the
   store.
+- Each thread's environment comes from `useData`'s `experimental_threads`;
+  the store fetches only each environment's machine, once. Never fetch
+  threads one by one.
 
 ## Working on it
 
