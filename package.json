@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-sandbox-power",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "bb plugin: pause and resume a thread's sandbox machine from the thread header and menus",
   "license": "MIT",
   "author": "Erik May (https://github.com/erikmay)",
@@ -14,14 +14,12 @@
   },
   "keywords": [
     "bb-plugin",
-    "bb",
     "sandbox",
-    "modal",
     "exe-dev",
-    "vm",
+    "modal",
     "suspend",
-    "machines",
-    "coding-agents"
+    "vm",
+    "machines"
   ],
   "type": "module",
   "engines": {
@@ -38,7 +36,11 @@
     "app": "./app.tsx"
   },
   "bbMarketplace": {
-    "category": "cloud-and-remote"
+    "category": "cloud-and-remote",
+    "screenshots": [
+      "./screenshots/header-button.png",
+      "./screenshots/thread-menu.png"
+    ]
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",

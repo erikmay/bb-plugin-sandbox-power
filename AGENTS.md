@@ -51,7 +51,7 @@ computer shows neither.
 ## Releasing
 
 1. `npm run typecheck && npm test` pass; logic changes have tests.
-2. `CHANGELOG.md` gets a `## X.Y.Z — YYYY-MM-DD` section and `package.json`
+2. `CHANGELOG.md` gets a `## X.Y.Z - YYYY-MM-DD` section and `package.json`
    that version. Update `README.md` for user-visible changes.
 3. Push to `main`; `release.yml` tags and publishes. Never tag by hand.
 
