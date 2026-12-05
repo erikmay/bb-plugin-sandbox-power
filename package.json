@@ -50,7 +50,7 @@
     "remote:logs": "sh scripts/remote-dev.sh logs"
   },
   "devDependencies": {
-    "@get-bb/plugin-sdk": "0.6.216",
+    "@get-bb/plugin-sdk": "0.6.227",
     "@types/better-sqlite3": "^7.6.12",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
