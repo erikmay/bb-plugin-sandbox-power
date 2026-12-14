@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-sandbox-power",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "bb plugin: pause and resume a thread's sandbox machine from the thread header and menus",
   "license": "MIT",
   "author": "Erik May (https://github.com/erikmay)",
