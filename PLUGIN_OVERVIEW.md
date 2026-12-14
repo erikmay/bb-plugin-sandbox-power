@@ -24,7 +24,7 @@ are no settings.
 
 ## Requirements
 
-- bb 0.51 or later.
+- bb 0.52 or later.
 - A machine provider plugin with suspend support and its account, for
   example exe.dev VMs (an exe.dev account) or Modal sandboxes (a Modal
   account). Sandbox Power itself calls no external service.

@@ -27,7 +27,7 @@ from the same thread. Threads on your own computer show nothing.
 
 ## Requirements
 
-- bb ≥ 0.51.
+- bb ≥ 0.52.
 - A machine provider plugin with suspend support and its account, for
   example exe.dev VMs or Modal sandboxes. Sandbox Power itself calls no
   external service.
