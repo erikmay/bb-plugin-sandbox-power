@@ -71,14 +71,13 @@ logs that the plugin loaded.
 
 ## Development
 
-    npm install
-    npm run typecheck
-    npm test
-    bb plugin build
+    pnpm install
+    pnpm check
+    pnpm build
     bb plugin install . --yes
 
 `AGENTS.md` describes the architecture, invariants, releasing, and how to try
-changes on a bb server on another machine (`npm run remote:reload`).
+changes on a bb server on another machine (`pnpm run remote:reload`).
 
 ## License
 
